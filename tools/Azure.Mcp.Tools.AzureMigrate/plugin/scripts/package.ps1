@@ -6,6 +6,7 @@
 .PARAMETER Variant
   Local        -> "Azure Migrate (Local)", for an azmcp on the developer box (via devtunnel) that calls a OneBox Discovery Service.
   PrivateStamp -> "Azure Migrate (Private Stamp)", for the hosted azmcp that calls the private stamp Discovery Service.
+  AzCopilot   -> "Azure Catalyst for AzCopilot", for a separate hosted azmcp with the inventory upload widget disabled.
   Each variant has its own app ID so both can be installed side by side.
 .PARAMETER McpUrl
   Public HTTPS URL of the MCP endpoint, e.g. https://<id>.devtunnels.ms/ or https://<app>.azurewebsites.net/
@@ -14,17 +15,21 @@
   When set, the connector uses "OAuthPluginVault" instead of "None". See docs/AUTH.md.
 #>
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('Local', 'PrivateStamp')][string]$Variant,
+  [Parameter(Mandatory = $true)][ValidateSet('Local', 'PrivateStamp', 'AzCopilot')][string]$Variant,
   [Parameter(Mandatory = $true)][string]$McpUrl,
   [string]$AuthReferenceId
 )
 $ErrorActionPreference = 'Stop'
 if ($McpUrl -notmatch '^https://') { throw 'McpUrl must be an https:// URL.' }
+if ($Variant -eq 'AzCopilot' -and ([uri]$McpUrl).DnsSafeHost -eq 'azmcp-cowork-stampv1.azurewebsites.net') {
+  throw 'AzCopilot must use a separate web app, not the existing Cowork endpoint.'
+}
 
 $variants = @{
   # ConnectorId must be unique across all installed Cowork plugins; a duplicate stops every plugin using it from loading.
   Local        = @{ AppId = '5b0e7c2d-8f41-4e6a-9c3b-2d7a1f4e6b90'; AppName = 'Azure Migrate (Local)'; EnvDescription = 'local OneBox Discovery Service'; ConnectorId = 'azuremigratelocal' }
   PrivateStamp = @{ AppId = '1a4cadc6-df4c-40a2-bcee-e7be94d7e8de'; AppName = 'Azure Migrate (Private Stamp)'; EnvDescription = 'private stamp Discovery Service'; ConnectorId = 'azuremigrateprivatestamp' }
+  AzCopilot    = @{ AppId = 'd97288bc-0304-4cba-9de8-b19edf504574'; AppName = 'Azure Catalyst for AzCopilot'; EnvDescription = 'dedicated Azure Copilot endpoint, SAS URL inventory uploads'; ConnectorId = 'azurecatalystazcopilot' }
 }
 $v = $variants[$Variant]
 function Set-Placeholders([string]$text) {

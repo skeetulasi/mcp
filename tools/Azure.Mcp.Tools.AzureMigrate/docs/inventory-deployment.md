@@ -171,6 +171,51 @@ to stop server-supplied upload widget metadata and widget-specific instructions;
 change server behavior. Repackage and publish the plugin, then start a new chat to avoid cached tool metadata.
 In `tools/list`, verify create-or-update no longer advertises the inventory upload `ui.resourceUri`.
 
+### Separate Azure Catalyst for AzCopilot installation
+
+Use the same manifest format as the working plugin, but package the `AzCopilot` variant. It has a separate app ID
+and connector ID, is named **Azure Catalyst for AzCopilot**, and rejects the existing
+`azmcp-cowork-stampv1.azurewebsites.net` endpoint. Do not update or replace the existing Cowork installation.
+
+Create a separate web app before packaging, using the existing app as the configuration source. Azure App Service
+[built-in cloning](https://learn.microsoft.com/azure/app-service/app-service-web-app-cloning) does not support Linux
+apps. For a Linux source, create an app on a compatible Linux plan and deploy the same published server artifact;
+do not build this plugin-only branch as a replacement for the deployed inventory server.
+Copy the source's applicable app settings, connection strings, runtime/startup configuration, authentication and
+access restrictions. Remove only `AZMIGRATE_INVENTORY_WIDGET_DOMAINS` from the destination app settings.
+Check app-specific hostnames and authentication redirect URLs for the new host. Managed identities, role assignments,
+custom domains, certificates, private endpoints and deployment credentials do not automatically transfer to a new app.
+Configure any required equivalents without changing the source app.
+
+From an authenticated Azure CLI terminal, remove and verify the setting on the **new** app only:
+
+```powershell
+$newApp = "<NEW_AZCOPILOT_WEB_APP_NAME>"
+$newRg = "<NEW_APP_RESOURCE_GROUP>"
+$newSubscription = "<SUBSCRIPTION_ID>"
+if ($newApp -eq "azmcp-cowork-stampv1") { throw "Do not modify the Cowork app." }
+az webapp config appsettings delete --subscription $newSubscription -g $newRg -n $newApp `
+  --setting-names AZMIGRATE_INVENTORY_WIDGET_DOMAINS --output none
+if ($LASTEXITCODE -ne 0) { throw "Failed to remove the destination widget setting." }
+az webapp config appsettings list --subscription $newSubscription -g $newRg -n $newApp `
+  --query "[?name=='AZMIGRATE_INVENTORY_WIDGET_DOMAINS'].name" --output json
+# Expected: []
+```
+
+Verify the new server as in step 6, including authenticated `tools/list` with no inventory upload UI resource.
+Then run the existing packaging script from a Windows PowerShell environment with System.Drawing support:
+
+```powershell
+.\tools\Azure.Mcp.Tools.AzureMigrate\plugin\scripts\package.ps1 `
+  -Variant AzCopilot -McpUrl "https://<NEW_AZCOPILOT_WEB_APP_HOSTNAME>/"
+```
+
+If the working plugin uses an OAuth vault registration, supply `-AuthReferenceId` for a registration valid for the
+new endpoint; do not silently switch an authenticated plugin to `None`. The command produces
+`plugin/out/AzCopilot/cowork.zip` using the existing connector manifest format, plus `app.zip` for the declarative-agent
+format. Install the same package type that worked in Azure Copilot as a **new plugin**. The `cowork.zip` filename
+identifies the package format, not a requirement to overwrite the Cowork plugin.
+
 ## 8. Optional: let a card read a blob in the browser (CORS `GET`)
 
 A card (MCP Apps widget) that reads a SAS URL itself, for example to preview the business case `ROI.md` without the
