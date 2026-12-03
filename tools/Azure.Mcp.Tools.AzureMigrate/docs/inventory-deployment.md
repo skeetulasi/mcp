@@ -5,7 +5,7 @@ This guide hosts the Azure MCP Server on Azure App Service (Linux) in the Micros
 
 | Tool | Purpose |
 |---|---|
-| `azure_catalyst_inventory_createorupdate` | Creates (or reuses) the caller's inventory session on the Azure Migrate Discovery Service and returns a write-only upload URL and an `azcopy` command, or the upload panel when it is enabled. With `--text-only` (requires `--session-id` and `--message`), it updates an existing inventory from the message alone (Discovery Service invoke `inputType: Text`, no session PUT) and returns no upload command. |
+| `azure_catalyst_inventory_createorupdate` | Creates (or reuses) the caller's inventory session on the Azure Migrate Discovery Service and returns an `azcopy` command containing a write-only upload SAS URL. The plugin exposes the URL and command so the user can copy their local CSV to storage. Reupload or refresh invokes the same session again with `text-only=false` for a fresh upload URL. With `--text-only` (requires `--session-id` and `--message`), it updates an existing inventory from the message alone (Discovery Service invoke `inputType: Text`, no session PUT) and returns no upload command. |
 | `azure_catalyst_inventory_status` | Tracks the inventory operation started by create-or-update. Each call waits briefly for it to complete (or returns at once with `no-wait`); the agent repeats the call with the same session and operation until it completes. |
 | `azure_catalyst_inventory_wait` | Waits quietly, for up to a few minutes per call, for the inventory operation, when the latest inventory result asks for it. |
 | `azure_catalyst_inventory_export` | Returns a read-only download URL and an `azcopy` command for an output of a finished inventory: the refined inventory (`output=refined`, the default; Discovery Service `artifacts=external`) or the offline zip (`output=offline`; `artifacts=internal`). |
@@ -96,8 +96,8 @@ az webapp config appsettings set -g $rg -n $app --settings `
   to `false` to call the Discovery Service.
 - Optional: `AZUREMIGRATE_DS_BASE_URL` points the inventory tools at a different Discovery Service, for example
   another stamp or a local OneBox.
-- Optional: `AZMIGRATE_INVENTORY_WIDGET_DOMAINS` turns on the inventory upload panel. See
-  [Enable the inventory upload panel](#7-optional-enable-the-inventory-upload-panel).
+- Leave `AZMIGRATE_INVENTORY_WIDGET_DOMAINS` unset for this plugin's SAS URL upload flow. See
+  [Inventory uploads and reads through SAS URLs](#7-inventory-uploads-and-reads-through-sas-urls).
 
 ## 4. Set the startup command
 
@@ -139,45 +139,43 @@ curl.exe -s -X POST "$url/" -H "Authorization: Bearer $token" -H "Content-Type: 
 The second call requires Azure CLI to be pre-authorized on `<MCP_APP_ID>`. The response should list only
 the eight `azure_catalyst_*` tools in the table above.
 
-## 7. Optional: enable the inventory upload panel
+## 7. Inventory uploads and reads through SAS URLs
 
-With the panel on, MCP Apps hosts such as Cowork show an upload panel for `azure_catalyst_inventory_createorupdate`
-instead of an `azcopy` command. The panel uploads the user's file with a single browser PUT to the write-only SAS URL,
-so the file never passes through MCP or the chat. It then polls `azure_catalyst_inventory_status` with `no-wait` and
-shows the operation's summary when the inventory finishes. Without the setting, the server keeps the `azcopy` flow.
+The plugin exposes SAS URLs instead of an inventory upload widget. For a file-based create or update, it shows the
+complete upload SAS URL (from `uploadUrl` if present, otherwise the destination in `uploadCommand`) and the returned
+AzCopy command. The user replaces only the local file path and runs the command on their machine to copy their CSV
+to storage within the returned upload window and size limit. Opening a SAS URL in a browser is not an upload.
+The CSV does not pass through chat. The agent tracks the returned operation until it completes.
 
-All three parts are needed:
+For reupload, replacement or refresh, the agent invokes create-or-update again with the same `sessionId` and
+`text-only=false`, then exposes the fresh upload SAS URL and command so the user can copy the CSV again.
+It waits for completion before using the updated inventory.
 
-1. **App setting.** Set the origins of the storage accounts the Discovery Service issues upload SAS URLs for
-   (comma-separated). The app restarts.
+Every read of inventory contents uses a fresh `output=refined` export's `downloadUrl`, not cached CSV content or a
+status summary. The host needs an authorized URL-reading capability to fetch that URL; these plugin manifests do
+not add one. If reading is unavailable, the agent reports that limitation instead of claiming to have read the CSV.
+Assessments and business cases use the `downloadUrl` from an `output=offline` export as `inventory-sas-uri`.
+After an inventory change or URL expiry, export again. Never edit or invent SAS URLs.
 
-   ```powershell
-   az webapp config appsettings set -g $rg -n $app --settings `
-     AZMIGRATE_INVENTORY_WIDGET_DOMAINS="https://<REPORT_STORAGE_ACCOUNT>.blob.core.windows.net"
-   ```
+Upload SAS URLs are write-only; export SAS URLs are read-only and can refer to a different artifact.
+They cannot be used interchangeably, and plugin metadata cannot change their permissions.
 
-2. **Storage CORS rule** on each of those storage accounts (Blob service), so the browser PUT from the panel is
-   allowed. The widget origin differs per host and per plugin, so use the host's wildcard origin:
+Leave `AZMIGRATE_INVENTORY_WIDGET_DOMAINS` unset on the server. If previously enabled, remove it:
 
-   - Allowed origins: `https://*.widget-renderer.usercontent.microsoft`
-   - Allowed methods: `PUT`, `OPTIONS`
-   - Allowed headers: at least `x-ms-blob-type` and `content-type`, which the panel sends (or `*`)
+```powershell
+az webapp config appsettings delete -g $rg -n $app --setting-names AZMIGRATE_INVENTORY_WIDGET_DOMAINS
+```
 
-3. **Plugin `validDomains`.** Cowork removes every widget connect domain that is not in the plugin package's
-   `validDomains`, so the package must list the MCP server host and each storage host (no scheme), for example
-   `"validDomains": ["<WEB_APP_NAME>.azurewebsites.net", "<REPORT_STORAGE_ACCOUNT>.blob.core.windows.net"]`.
-   Bump the plugin version and re-publish it.
-
-Verify with the same token as in step 6: in `tools/list`, `azure_catalyst_inventory_createorupdate` must have
-`_meta.ui.resourceUri` set to `ui://azuremigrate/inventory-upload-v3.html`, and `resources/read` for that URI must return
-the panel HTML with the storage origins in its CSP connect domains.
-
-Start a new chat after publishing, because an existing chat may keep the old tool list.
+The plugin no longer binds create-or-update to an upload UI resource. Disabling the server setting is also necessary
+to stop server-supplied upload widget metadata and widget-specific instructions; plugin metadata alone does not
+change server behavior. Repackage and publish the plugin, then start a new chat to avoid cached tool metadata.
+In `tools/list`, verify create-or-update no longer advertises the inventory upload `ui.resourceUri`.
 
 ## 8. Optional: let a card read a blob in the browser (CORS `GET`)
 
 A card (MCP Apps widget) that reads a SAS URL itself, for example to preview the business case `ROI.md` without the
-MCP server downloading it, needs `GET` in the storage CORS rule. Allowing `PUT` for the upload panel does not allow it.
+MCP server downloading it, needs `GET` in the storage CORS rule. The SAS URL/AzCopy upload flow in step 7 does not
+require browser CORS.
 
 Why a link works but the card's `fetch` does not:
 
@@ -198,11 +196,11 @@ For the end-to-end flow of a business case card that previews `ROI.md` this way,
 Rule on each storage account the card reads from (Blob service):
 
 - Allowed origins: `https://*.widget-renderer.usercontent.microsoft` (keep it scoped; do not use `*`)
-- Allowed methods: `PUT`, `GET`, `HEAD`, `OPTIONS` (`HEAD` is optional, to read the size before downloading)
+- Allowed methods: `GET`, `HEAD`, `OPTIONS` (`HEAD` is optional, to read the size before downloading)
 - Allowed headers: `x-ms-blob-type`, `content-type` (or `*`)
 
-The card must also list the storage origin in its CSP connect domains, and the plugin package must list the storage
-host in `validDomains` (see step 7).
+The card must also list the storage origin in its CSP connect domains, and the plugin package must list the MCP
+server host and storage host in `validDomains` (hostnames only, without `https://`).
 
 Verify the rule with the card's real origin (each plugin gets its own `cowork-<hash>` subdomain):
 

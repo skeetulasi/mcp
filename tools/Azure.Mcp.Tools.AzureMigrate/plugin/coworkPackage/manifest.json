@@ -1,7 +1,7 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.28/MicrosoftTeams.schema.json",
   "manifestVersion": "1.28",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "id": "__APP_ID__",
   "developer": {
     "name": "Azure Migrate",
@@ -19,7 +19,7 @@
   },
   "description": {
     "short": "Azure Migrate inventories and assessments from Cowork.",
-    "full": "Copilot Cowork plugin for Azure Migrate (__ENV_DESCRIPTION__). Creates or updates a server inventory for the signed-in user on the Azure Migrate Discovery Service and returns an azcopy command the user runs on their own machine to upload the file, updates an existing inventory from a message alone (corrections, guidance, questions), reports the inventory status and exports the refined inventory or offline zip. Creates an assessment, starts the HA assessment and reports their status. POC."
+    "full": "Copilot Cowork plugin for Azure Migrate (__ENV_DESCRIPTION__). Exposes a SAS URL and AzCopy command so the user can copy their CSV inventory from their own machine, without an upload widget. Reupload or refresh exposes a fresh upload SAS URL for the same inventory. Reads inventory from exported read SAS URLs, supports text corrections, reports inventory status and exports the refined inventory or offline ZIP. Creates assessments and HA assessments and reports their status. POC."
   },
   "accentColor": "#0078D4",
   "agentConnectors": [

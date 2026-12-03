@@ -4,7 +4,7 @@
   "name_for_human": "__APP_NAME__",
   "namespace": "AzureMigrate",
   "description_for_human": "Create, check and export Azure Migrate server inventories, and create assessments and HA assessments.",
-  "description_for_model": "Creates or updates an Azure Migrate inventory for the signed-in user (returning an azcopy command the user runs to upload their file), gets the status of an inventory operation, exports the refined inventory or offline zip, creates an assessment followed by an HA assessment, and gets assessment and HA status.",
+  "description_for_model": "Creates or updates an Azure Migrate inventory using an exposed upload SAS URL and the returned AzCopy command, not an upload widget. Reupload and refresh obtain a fresh upload SAS URL for the same session so the user can copy their CSV again. Inventory reads use the latest exported refined inventory read SAS URL; assessments use the exported offline collector ZIP read SAS URL. Gets inventory and assessment status and creates assessments and HA assessments. Never read a write-only upload URL or upload to a read-only export URL.",
   "functions": [
     {
       "name": "azure_catalyst_inventory_createorupdate",
